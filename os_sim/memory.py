@@ -9,7 +9,7 @@ class MemoryFullError(RuntimeError):
 
 
 class Frame:
-    __slots__ = ("index", "pid", "page_no", "data", "dirty", "last_access")
+    __slots__ = ("data", "dirty", "index", "last_access", "page_no", "pid")
 
     def __init__(self, index):
         self.index = index

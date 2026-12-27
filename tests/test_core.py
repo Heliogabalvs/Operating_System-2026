@@ -14,7 +14,7 @@ from os_sim.kernel import Kernel
 class BaseCase(unittest.TestCase):
     def setUp(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        self.disk_path = os.path.join(root, "_test_disk_%s.img" % uuid.uuid4().hex[:8])
+        self.disk_path = os.path.join(root, f"_test_disk_{uuid.uuid4().hex[:8]}.img")
         self.kernel = Kernel(self.disk_path, delay=0)
 
     def tearDown(self):
@@ -56,7 +56,7 @@ class TestFiles(BaseCase):
         self.assertEqual(len(blocks), e["count"])
         self.assertEqual(e["count"], (len(content.encode("utf-8")) + C.DATA_PER_BLOCK - 1) // C.DATA_PER_BLOCK)
         for i, b in enumerate(blocks):
-            data, nxt = link_unpack(self.kernel.io.read_block(b))
+            _data, nxt = link_unpack(self.kernel.io.read_block(b))
             if i + 1 < len(blocks):
                 self.assertEqual(nxt, blocks[i + 1])
             else:
@@ -132,7 +132,7 @@ class TestScheduling(BaseCase):
         self.assertTrue(self.wait_until(lambda: all(t.state == "完成" for t in k.tasks.values()), 10))
         self.assertEqual(k.execution_order, ["B.txt", "C.txt", "A.txt"])
         for name, n in sizes.items():
-            task = [t for t in k.tasks.values() if t.name == name][0]
+            task = next(t for t in k.tasks.values() if t.name == name)
             self.assertEqual(task.result_text, name[0] * (n * C.DATA_PER_BLOCK))
 
     def test_delete_protection_while_loaded(self):

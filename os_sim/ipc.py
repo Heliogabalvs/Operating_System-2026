@@ -4,7 +4,7 @@ import threading
 
 
 class Message:
-    __slots__ = ("kind", "sender", "payload")
+    __slots__ = ("kind", "payload", "sender")
 
     def __init__(self, kind, sender="", payload=None):
         self.kind = kind
@@ -12,7 +12,7 @@ class Message:
         self.payload = payload if payload is not None else {}
 
     def __repr__(self):
-        return "Message(kind=%s, sender=%s, payload=%r)" % (self.kind, self.sender, self.payload)
+        return f"Message(kind={self.kind}, sender={self.sender}, payload={self.payload!r})"
 
 
 class Mailbox:

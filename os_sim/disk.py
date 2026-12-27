@@ -57,7 +57,7 @@ class DiskFileSystem:
         )
         self.io.write_block(C.SUPER_BLOCK, super_raw)
         self.bitmap = bytearray(C.DISK_BYTES // 8)
-        for b in range(0, C.DATA_START):
+        for b in range(C.DATA_START):
             self._bit_set(b, True)
         for b in range(C.SWAP_START, C.SWAP_START + C.SWAP_BLOCKS):
             self._bit_set(b, True)

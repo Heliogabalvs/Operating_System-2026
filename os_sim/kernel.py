@@ -33,12 +33,15 @@ class Kernel:
         self.processor = SimProcessor(self)
         self.scheduler.start()
         self.processor.start()
-        self.log("系统启动：%s，%d 块 × %d 字节；模拟内存 %d 页 × %d 字节" % (disk_path, C.TOTAL_BLOCKS, C.BLOCK_SIZE, C.MEM_FRAMES, C.BLOCK_SIZE))
+        self.log(
+            f"系统启动：{disk_path}，{C.TOTAL_BLOCKS} 块 × {C.BLOCK_SIZE} 字节；"
+            f"模拟内存 {C.MEM_FRAMES} 页 × {C.BLOCK_SIZE} 字节"
+        )
         self.log("磁盘布局：超级块 0，位图 1-2，目录 3-34，文件区 35-959，交换区 960-1023")
 
     # ---------- 日志 ----------
     def log(self, msg):
-        line = "[%s] %s" % (time.strftime("%H:%M:%S"), msg)
+        line = f"[{time.strftime('%H:%M:%S')}] {msg}"
         with self.log_lock:
             self.logs.append(line)
             if len(self.logs) > 500:
@@ -67,7 +70,7 @@ class Kernel:
             self.execution_order.append(task.name)
             self.display_text = ""
             self.display_task = task.name
-            self.log("处理机: 开始执行 %s (#%d)" % (task.name, task.pid))
+            self.log(f"处理机: 开始执行 {task.name} (#{task.pid})")
 
     def update_remaining(self, task, remaining):
         with self.lock:
@@ -91,54 +94,58 @@ class Kernel:
                     self.display_text = text
             self.memory.release_process(task.pid)
             suffix = ("：" + error) if error else ""
-            self.log("处理机: %s %s (#%d)%s" % (state, task.name, task.pid, suffix))
+            self.log(f"处理机: {state} {task.name} (#{task.pid}){suffix}")
 
     # ---------- 文件操作 ----------
     def create_file(self, name, content):
         with self.lock:
             try:
                 e = self.disk.create_file(name, content)
-            except Exception as exc:
-                self.log("创建文件失败：%s" % exc)
+            # 磁盘层异常统一转成界面可读的失败信息，避免后台线程崩溃。
+            except Exception as exc:  # noqa: BLE001
+                self.log(f"创建文件失败：{exc}")
                 return False, str(exc)
-            self.log("创建文件 %s：占用 %d 块，大小 %d 字节" % (e["name"], e["count"], e["size"]))
+            self.log(f"创建文件 {e['name']}：占用 {e['count']} 块，大小 {e['size']} 字节")
             return True, e
 
     def delete_file(self, name):
         with self.lock:
             if self._file_in_memory(name):
-                msg = "文件 %s 正在内存中或处理机正在使用，禁止删除（文件保护）" % name
+                msg = f"文件 {name} 正在内存中或处理机正在使用，禁止删除（文件保护）"
                 self.log(msg)
                 return False, msg
             try:
                 self.disk.delete_file(name)
-            except Exception as exc:
-                self.log("删除文件失败：%s" % exc)
+            # 磁盘层异常统一转成界面可读的失败信息，避免后台线程崩溃。
+            except Exception as exc:  # noqa: BLE001
+                self.log(f"删除文件失败：{exc}")
                 return False, str(exc)
-            self.log("删除文件 %s，回收其盘块并清除目录项" % name)
+            self.log(f"删除文件 {name}，回收其盘块并清除目录项")
             return True, ""
 
     def write_file(self, name, content):
         with self.lock:
             if self._file_in_memory(name):
-                msg = "文件 %s 正在内存中或处理机正在使用，禁止修改" % name
+                msg = f"文件 {name} 正在内存中或处理机正在使用，禁止修改"
                 self.log(msg)
                 return False, msg
             try:
                 self.disk.write_file(name, content)
-            except Exception as exc:
-                self.log("写入文件失败：%s" % exc)
+            # 磁盘层异常统一转成界面可读的失败信息，避免后台线程崩溃。
+            except Exception as exc:  # noqa: BLE001
+                self.log(f"写入文件失败：{exc}")
                 return False, str(exc)
             e = self.disk.get_entry(name)
-            self.log("写入文件 %s：占用 %d 块，大小 %d 字节" % (name, e["count"], e["size"]))
+            self.log(f"写入文件 {name}：占用 {e['count']} 块，大小 {e['size']} 字节")
             return True, ""
 
     def read_file(self, name):
         try:
             entry = self.disk.get_entry(name)
             chain = self.disk.chain(name)
-        except Exception as exc:
-            self.log("读取文件失败：%s" % exc)
+        # 目录项或盘块链读取失败时返回失败信息，不让调用方拿到半截状态。
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"读取文件失败：{exc}")
             return False, str(exc)
         with self.lock:
             pid = self.next_pid
@@ -148,16 +155,17 @@ class Kernel:
             task.state = "加载中"
             self.tasks[pid] = task
             self.task_order.append(pid)
-        self.log("读取文件 %s：开始装入模拟内存（%d 页）" % (name, len(chain)))
+        self.log(f"读取文件 {name}：开始装入模拟内存（{len(chain)} 页）")
         for i, block in enumerate(chain):
             try:
                 self.memory.demand_page(pid, i, block)
-            except Exception as exc:
+            # 装入阶段任何失败都要释放已占页框并标记任务失败。
+            except Exception as exc:  # noqa: BLE001
                 with self.lock:
                     task.state = "失败"
                     task.error = str(exc)
                     self.memory.release_process(pid)
-                self.log("装入失败：%s" % exc)
+                self.log(f"装入失败：{exc}")
                 return False, str(exc)
             if self.delay:
                 time.sleep(self.delay)
@@ -165,7 +173,10 @@ class Kernel:
             task.state = "就绪"
             self.bus.send("scheduler", Message("NEW_TASK", "kernel", {"pid": pid}))
             self.scheduler.task_sem.release()
-            self.log("文件 %s 已装入内存，创建任务 #%d（%d 块，占用 %d 页框），提交调度器" % (name, pid, len(chain), self.memory.allocated_frames(pid)))
+            self.log(
+                f"文件 {name} 已装入内存，创建任务 #{pid}（{len(chain)} 块，"
+                f"占用 {self.memory.allocated_frames(pid)} 页框），提交调度器"
+            )
         return True, pid
 
     # ---------- 控制信号 ----------

@@ -65,7 +65,10 @@ class SimScheduler(threading.Thread):
             if not self.kernel.transition(task, "就绪", "调度中"):
                 continue
             self.current = task
-            self.kernel.log("调度器: 短作业优先选中 %s (#%d)，作业大小 %d 块，等待队列剩余 %d 个" % (task.name, task.pid, task.total_pages, len(self.ready)))
+            self.kernel.log(
+                f"调度器: 短作业优先选中 {task.name} (#{task.pid})，"
+                f"作业大小 {task.total_pages} 块，等待队列剩余 {len(self.ready)} 个"
+            )
             self.kernel.bus.send("processor", Message("RUN", "scheduler", {"pid": task.pid}))
             self.kernel.processor.run_sem.release()
             self.done_sem.acquire()
@@ -117,7 +120,8 @@ class SimProcessor(threading.Thread):
         self.kernel.mark_running(task)
         try:
             chain = self.kernel.disk.chain(task.name)
-        except Exception as exc:
+        # 处理机线程不能因取链失败退出，转为任务失败并交回调度器。
+        except Exception as exc:  # noqa: BLE001
             self.kernel.finish_task(task, "失败", b"".join(parts), str(exc))
             self.current_task = None
             self.state = "空闲"
@@ -140,14 +144,14 @@ class SimProcessor(threading.Thread):
             self.state = "运行"
             try:
                 raw = self.kernel.memory.demand_page(task.pid, page_no, chain[page_no])
-            except Exception as exc:
+            # 缺页或置换失败同样转为任务失败，避免处理机线程退出。
+            except Exception as exc:  # noqa: BLE001
                 self.kernel.finish_task(task, "失败", b"".join(parts), str(exc))
                 self.current_task = None
                 self.state = "空闲"
                 return
             allowed = min(C.DATA_PER_BLOCK, task.size_bytes - page_no * C.DATA_PER_BLOCK)
-            if allowed < 0:
-                allowed = 0
+            allowed = max(allowed, 0)
             chunk = raw[:allowed]
             parts.append(chunk)
             self.kernel.append_display(task, chunk)

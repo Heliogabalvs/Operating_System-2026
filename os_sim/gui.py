@@ -246,7 +246,7 @@ class App(tk.Tk):
         name = self._selected_file()
         if not name:
             return
-        if messagebox.askyesno("确认删除", "确定删除文件 %s 并回收其盘块吗？" % name):
+        if messagebox.askyesno("确认删除", f"确定删除文件 {name} 并回收其盘块吗？"):
             self._run_bg(self.kernel.delete_file, name)
 
     def _on_read(self):
@@ -261,7 +261,8 @@ class App(tk.Tk):
             return
         try:
             initial = self.kernel.disk.read_all(name).decode("utf-8", errors="replace")
-        except Exception:
+        # 文件可能已损坏或读不出来，此时退回空内容，仍允许用户重写。
+        except Exception:  # noqa: BLE001
             initial = ""
         dlg = ContentDialog(self, "写入文件：" + name, initial)
         if dlg.result is not None:
@@ -286,7 +287,8 @@ class App(tk.Tk):
     def _refresh(self):
         try:
             self._apply(self.kernel.get_snapshot())
-        except Exception as exc:
+        # 定时刷新不能因一次异常中断，否则界面会停止更新。
+        except Exception as exc:  # noqa: BLE001
             self.status_var.set("刷新异常：" + str(exc))
         self.after(200, self._refresh)
 
@@ -328,19 +330,19 @@ class App(tk.Tk):
                 label = "空闲"
             else:
                 fill = MEM_DIRTY if f["dirty"] else MEM_USED
-                label = "P%s\n页%s" % (f["pid"], f["page_no"])
+                label = f"P{f['pid']}\n页{f['page_no']}"
             self.mem_canvas.itemconfig(rect, fill=fill)
             self.mem_canvas.itemconfig(txt, text=label)
 
         proc = snap["processor"]
-        self.proc_var.set("处理机：%s    当前任务：%s" % (proc["state"], proc["current"] or "无"))
+        self.proc_var.set(f"处理机：{proc['state']}    当前任务：{proc['current'] or '无'}")
         sch = snap["scheduler"]
-        self.sched_var.set("调度器：%s    等待队列：%d 个" % ("运行" if sch["enabled"] else "暂停", sch["ready"]))
+        self.sched_var.set(f"调度器：{'运行' if sch['enabled'] else '暂停'}    等待队列：{sch['ready']} 个")
         stats = snap["stats"]
         self.status_var.set(
-            "磁盘空闲 %d 块 · 内存空闲 %d 页 · 交换区占用 %d/%d · 缺页 %d · 置换 %d · 换出写回 %d"
-            % (snap["disk"]["free_data"], snap["memory"]["free_frames"], snap["memory"]["swap_used_count"],
-               C.SWAP_BLOCKS, stats["faults"], stats["evictions"], stats["swap_writes"])
+            f"磁盘空闲 {snap['disk']['free_data']} 块 · 内存空闲 {snap['memory']['free_frames']} 页 · "
+            f"交换区占用 {snap['memory']['swap_used_count']}/{C.SWAP_BLOCKS} · "
+            f"缺页 {stats['faults']} · 置换 {stats['evictions']} · 换出写回 {stats['swap_writes']}"
         )
 
         text = snap["display_text"]
