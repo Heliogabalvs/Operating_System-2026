@@ -1,0 +1,14 @@
+# Python 运行产物
+__pycache__/
+*.pyc
+*.pyo
+
+# 模拟磁盘运行文件（不要提交）
+disk.img
+_test_disk_*.img
+_demo_disk.img
+_gui_smoke_disk.img
+
+# 测试临时目录
+tests/_tmp/
+tests/ossim_probe_*/
