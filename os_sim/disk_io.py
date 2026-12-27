@@ -1,4 +1,5 @@
 """模拟磁盘的非阻塞 I/O 封装。"""
+import contextlib
 import os
 import queue
 import threading
@@ -41,7 +42,9 @@ class DiskIO:
                     cb(res)
                 if ev is not None:
                     ev.set()
-            except Exception as exc:
+            # I/O 线程是常驻线程，任何一次读写异常都必须兜住并转交回调，
+            # 否则线程退出后所有后续块读写都会无人处理。
+            except Exception as exc:  # noqa: BLE001
                 if cb is not None:
                     cb(exc)
                 if ev is not None:
@@ -99,10 +102,9 @@ class DiskIO:
             os.ftruncate(self._fd, total_bytes)
 
     def close(self):
-        try:
+        # 关闭阶段尽力刷新队列，刷新失败不阻塞后续的线程与文件资源回收。
+        with contextlib.suppress(Exception):
             self.flush()
-        except Exception:
-            pass
         self._q.put(None)
         self._thread.join(timeout=2)
         try:
