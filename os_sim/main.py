@@ -7,16 +7,21 @@ from .kernel import Kernel
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="操作系统模拟器")
-    parser.add_argument("--delay", type=float, default=C.DEFAULT_DELAY, help="每块操作延时（秒）")
-    parser.add_argument("--disk", default=None, help="模拟磁盘文件路径")
+    parser = argparse.ArgumentParser(description="OS simulator")
+    parser.add_argument("--delay", type=float, default=C.DEFAULT_DELAY, help="delay per block operation (seconds)")
+    parser.add_argument("--disk", default=None, help="simulated disk image path")
+    parser.add_argument("--tui", action="store_true", help="use the full-screen terminal UI instead of the Tkinter window")
     args = parser.parse_args(argv)
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     disk_path = args.disk or os.path.join(root, "disk.img")
     kernel = Kernel(disk_path=disk_path, delay=args.delay)
     try:
-        from .gui import run_gui
-        run_gui(kernel)
+        if args.tui:
+            from .tui import run_tui
+            run_tui(kernel)
+        else:
+            from .gui import run_gui
+            run_gui(kernel)
     finally:
         kernel.shutdown()
 

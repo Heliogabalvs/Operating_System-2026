@@ -66,8 +66,8 @@ class SimScheduler(threading.Thread):
                 continue
             self.current = task
             self.kernel.log(
-                f"调度器: 短作业优先选中 {task.name} (#{task.pid})，"
-                f"作业大小 {task.total_pages} 块，等待队列剩余 {len(self.ready)} 个"
+                f"SCHEDULER: SJF pick {task.name} (#{task.pid}) // "
+                f"size={task.total_pages} blocks queue={len(self.ready)}"
             )
             self.kernel.bus.send("processor", Message("RUN", "scheduler", {"pid": task.pid}))
             self.kernel.processor.run_sem.release()

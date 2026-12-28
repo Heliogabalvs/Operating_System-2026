@@ -120,15 +120,15 @@ class DiskFileSystem:
     # ---------- 目录 ----------
     def _validate_name(self, name):
         if not isinstance(name, str) or not name.strip():
-            raise ValueError("文件名不能为空")
+            raise ValueError("File name cannot be empty")
         if len(name.encode("utf-8")) > 32:
-            raise ValueError("文件名过长（UTF-8 最多 32 字节）")
+            raise ValueError("File name too long (UTF-8 max 32 bytes)")
         bad = ["/", os.sep]
         if os.altsep:
             bad.append(os.altsep)
         for ch in bad:
             if ch and ch in name:
-                raise ValueError("文件名不能包含路径分隔符")
+                raise ValueError("File name cannot contain path separators")
 
     def _find(self, name):
         for i, e in enumerate(self.dir):
@@ -146,7 +146,7 @@ class DiskFileSystem:
         with self.lock:
             _, e = self._find(name)
             if e is None:
-                raise FileNotFoundError("文件不存在：" + name)
+                raise FileNotFoundError("File not found: " + name)
             return dict(e)
 
     def list_files(self):
@@ -178,7 +178,7 @@ class DiskFileSystem:
         with self.lock:
             _, e = self._find(name)
             if e is None:
-                raise FileNotFoundError("文件不存在：" + name)
+                raise FileNotFoundError("File not found: " + name)
             return self._walk(e["start"])
 
     def _rebuild_owner(self):
@@ -208,7 +208,7 @@ class DiskFileSystem:
         with self.lock:
             self._validate_name(name)
             if self._find(name)[1] is not None:
-                raise ValueError("同名文件已存在")
+                raise ValueError("File already exists")
             need = (len(content) + C.DATA_PER_BLOCK - 1) // C.DATA_PER_BLOCK
             blocks = []
             for _ in range(need):
@@ -216,13 +216,13 @@ class DiskFileSystem:
                 if b is None:
                     for x in blocks:
                         self._bit_set(x, False)
-                    raise RuntimeError("磁盘空间不足")
+                    raise RuntimeError("Disk is full")
                 blocks.append(b)
             slot = self._find_free_slot()
             if slot is None:
                 for x in blocks:
                     self._bit_set(x, False)
-                raise RuntimeError("目录项已满")
+                raise RuntimeError("Directory is full")
             self._write_chain(blocks, content)
             e = {
                 "name": name,
@@ -243,7 +243,7 @@ class DiskFileSystem:
         with self.lock:
             _, e = self._find(name)
             if e is None:
-                raise FileNotFoundError("文件不存在：" + name)
+                raise FileNotFoundError("File not found: " + name)
             parts = []
             for b in self._walk(e["start"]):
                 raw = self.io.read_block(b)
@@ -258,7 +258,7 @@ class DiskFileSystem:
         with self.lock:
             _, e = self._find(name)
             if e is None:
-                raise FileNotFoundError("文件不存在：" + name)
+                raise FileNotFoundError("File not found: " + name)
             old_chain = self._walk(e["start"])
             need = (len(content) + C.DATA_PER_BLOCK - 1) // C.DATA_PER_BLOCK
             extra = []
@@ -268,7 +268,7 @@ class DiskFileSystem:
                     if b is None:
                         for x in extra:
                             self._bit_set(x, False)
-                        raise RuntimeError("磁盘空间不足")
+                        raise RuntimeError("Disk is full")
                     extra.append(b)
                 new_chain = old_chain + extra
                 freed = []
@@ -293,7 +293,7 @@ class DiskFileSystem:
         with self.lock:
             slot, e = self._find(name)
             if e is None:
-                raise FileNotFoundError("文件不存在：" + name)
+                raise FileNotFoundError("File not found: " + name)
             for b in self._walk(e["start"]):
                 self._bit_set(b, False)
                 self.owner.pop(b, None)

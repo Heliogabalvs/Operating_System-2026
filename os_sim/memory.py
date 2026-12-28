@@ -47,7 +47,7 @@ class MemoryManager:
         if page_no not in pt:
             return None
         if not self.swap_free:
-            raise MemoryFullError("交换区已满")
+            raise MemoryFullError("Swap area is full")
         fi = pt.pop(page_no)
         frame = self.frames[fi]
         slot = self.swap_free.pop()
@@ -101,7 +101,7 @@ class MemoryManager:
                 data = self.disk.io.read_block(disk_block)
             frame = self._choose_frame(pid)
             if frame is None:
-                raise MemoryFullError("内存不足且无可回收的页框")
+                raise MemoryFullError("Out of memory and no frame can be reclaimed")
             frame.pid = pid
             frame.page_no = page_no
             frame.data = data

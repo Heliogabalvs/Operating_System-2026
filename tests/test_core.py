@@ -144,7 +144,7 @@ class TestScheduling(BaseCase):
         self.assertTrue(ok, pid)
         ok, msg = k.delete_file("p.txt")
         self.assertFalse(ok)
-        self.assertIn("保护", msg)
+        self.assertIn("protected", msg)
         k.resume_scheduler()
         self.assertTrue(self.wait_until(lambda: [t.state for t in k.tasks.values()] == ["完成"], 8))
         ok, msg = k.delete_file("p.txt")

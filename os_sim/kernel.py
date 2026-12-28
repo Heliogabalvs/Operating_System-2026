@@ -1,4 +1,5 @@
 """内核门面：把磁盘、内存、处理机、调度器和消息总线组装起来。"""
+import os
 import threading
 import time
 
@@ -10,6 +11,17 @@ from .memory import MemoryManager
 from .process import SimProcessor, SimScheduler, Task
 
 ACTIVE_STATES = ("加载中", "就绪", "调度中", "运行", "暂停")
+STATE_LABELS = {
+    "新建": "NEW",
+    "加载中": "LOADING",
+    "就绪": "READY",
+    "调度中": "SCHEDULED",
+    "运行": "RUNNING",
+    "暂停": "PAUSED",
+    "完成": "DONE",
+    "中止": "ABORTED",
+    "失败": "FAILED",
+}
 
 
 class Kernel:
@@ -34,10 +46,11 @@ class Kernel:
         self.scheduler.start()
         self.processor.start()
         self.log(
-            f"系统启动：{disk_path}，{C.TOTAL_BLOCKS} 块 × {C.BLOCK_SIZE} 字节；"
-            f"模拟内存 {C.MEM_FRAMES} 页 × {C.BLOCK_SIZE} 字节"
+            f"BOOT // {os.path.basename(disk_path)} // blocks={C.TOTAL_BLOCKS} "
+            f"block_size={C.BLOCK_SIZE} // frames={C.MEM_FRAMES} "
+            f"frame_size={C.BLOCK_SIZE}"
         )
-        self.log("磁盘布局：超级块 0，位图 1-2，目录 3-34，文件区 35-959，交换区 960-1023")
+        self.log("LAYOUT // super=0 bitmap=1-2 dir=3-34 data=35-959 swap=960-1023")
 
     # ---------- 日志 ----------
     def log(self, msg):
@@ -70,7 +83,7 @@ class Kernel:
             self.execution_order.append(task.name)
             self.display_text = ""
             self.display_task = task.name
-            self.log(f"处理机: 开始执行 {task.name} (#{task.pid})")
+            self.log(f"CPU: START {task.name} (#{task.pid})")
 
     def update_remaining(self, task, remaining):
         with self.lock:
@@ -93,8 +106,9 @@ class Kernel:
                 if self.display_task == task.name:
                     self.display_text = text
             self.memory.release_process(task.pid)
-            suffix = ("：" + error) if error else ""
-            self.log(f"处理机: {state} {task.name} (#{task.pid}){suffix}")
+            suffix = (" // " + error) if error else ""
+            label = STATE_LABELS.get(state, state)
+            self.log(f"CPU: {label} {task.name} (#{task.pid}){suffix}")
 
     # ---------- 文件操作 ----------
     def create_file(self, name, content):
@@ -103,40 +117,40 @@ class Kernel:
                 e = self.disk.create_file(name, content)
             # 磁盘层异常统一转成界面可读的失败信息，避免后台线程崩溃。
             except Exception as exc:  # noqa: BLE001
-                self.log(f"创建文件失败：{exc}")
+                self.log(f"CREATE FAILED: {exc}")
                 return False, str(exc)
-            self.log(f"创建文件 {e['name']}：占用 {e['count']} 块，大小 {e['size']} 字节")
+            self.log(f"CREATE {e['name']} // blocks={e['count']} bytes={e['size']}")
             return True, e
 
     def delete_file(self, name):
         with self.lock:
             if self._file_in_memory(name):
-                msg = f"文件 {name} 正在内存中或处理机正在使用，禁止删除（文件保护）"
+                msg = f"File {name} is loaded or in use; delete protected"
                 self.log(msg)
                 return False, msg
             try:
                 self.disk.delete_file(name)
             # 磁盘层异常统一转成界面可读的失败信息，避免后台线程崩溃。
             except Exception as exc:  # noqa: BLE001
-                self.log(f"删除文件失败：{exc}")
+                self.log(f"DELETE FAILED: {exc}")
                 return False, str(exc)
-            self.log(f"删除文件 {name}，回收其盘块并清除目录项")
+            self.log(f"DELETE {name} // blocks freed, directory entry cleared")
             return True, ""
 
     def write_file(self, name, content):
         with self.lock:
             if self._file_in_memory(name):
-                msg = f"文件 {name} 正在内存中或处理机正在使用，禁止修改"
+                msg = f"File {name} is loaded or in use; write protected"
                 self.log(msg)
                 return False, msg
             try:
                 self.disk.write_file(name, content)
             # 磁盘层异常统一转成界面可读的失败信息，避免后台线程崩溃。
             except Exception as exc:  # noqa: BLE001
-                self.log(f"写入文件失败：{exc}")
+                self.log(f"WRITE FAILED: {exc}")
                 return False, str(exc)
             e = self.disk.get_entry(name)
-            self.log(f"写入文件 {name}：占用 {e['count']} 块，大小 {e['size']} 字节")
+            self.log(f"WRITE {name} // blocks={e['count']} bytes={e['size']}")
             return True, ""
 
     def read_file(self, name):
@@ -145,7 +159,7 @@ class Kernel:
             chain = self.disk.chain(name)
         # 目录项或盘块链读取失败时返回失败信息，不让调用方拿到半截状态。
         except Exception as exc:  # noqa: BLE001
-            self.log(f"读取文件失败：{exc}")
+            self.log(f"READ FAILED: {exc}")
             return False, str(exc)
         with self.lock:
             pid = self.next_pid
@@ -155,7 +169,7 @@ class Kernel:
             task.state = "加载中"
             self.tasks[pid] = task
             self.task_order.append(pid)
-        self.log(f"读取文件 {name}：开始装入模拟内存（{len(chain)} 页）")
+        self.log(f"READ {name} // loading {len(chain)} pages into memory")
         for i, block in enumerate(chain):
             try:
                 self.memory.demand_page(pid, i, block)
@@ -165,7 +179,7 @@ class Kernel:
                     task.state = "失败"
                     task.error = str(exc)
                     self.memory.release_process(pid)
-                self.log(f"装入失败：{exc}")
+                self.log(f"LOAD FAILED: {exc}")
                 return False, str(exc)
             if self.delay:
                 time.sleep(self.delay)
@@ -174,31 +188,31 @@ class Kernel:
             self.bus.send("scheduler", Message("NEW_TASK", "kernel", {"pid": pid}))
             self.scheduler.task_sem.release()
             self.log(
-                f"文件 {name} 已装入内存，创建任务 #{pid}（{len(chain)} 块，"
-                f"占用 {self.memory.allocated_frames(pid)} 页框），提交调度器"
+                f"LOADED {name} // task #{pid} pages={len(chain)} "
+                f"frames={self.memory.allocated_frames(pid)} // queued to scheduler"
             )
         return True, pid
 
     # ---------- 控制信号 ----------
     def pause_scheduler(self):
         self.scheduler.enabled.clear()
-        self.log("调度器: 收到暂停调度信号")
+        self.log("SCHEDULER: PAUSED BY SIGNAL")
 
     def resume_scheduler(self):
         self.scheduler.enabled.set()
-        self.log("调度器: 收到恢复调度信号")
+        self.log("SCHEDULER: RESUMED BY SIGNAL")
 
     def pause_processor(self):
         self.processor.pause()
-        self.log("处理机: 收到暂停信号")
+        self.log("CPU: PAUSE SIGNAL")
 
     def resume_processor(self):
         self.processor.resume()
-        self.log("处理机: 收到继续信号")
+        self.log("CPU: RESUME SIGNAL")
 
     def abort_current_task(self):
         self.processor.abort_current()
-        self.log("处理机: 收到中止信号")
+        self.log("CPU: ABORT SIGNAL")
 
     # ---------- 快照 ----------
     def get_snapshot(self):
