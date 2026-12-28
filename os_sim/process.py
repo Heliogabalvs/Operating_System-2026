@@ -8,6 +8,7 @@ from .ipc import Message
 
 class Task:
     def __init__(self, pid, name, total_pages, size_bytes, arrival_seq):
+        """创建一个任务：记录 pid、文件名、总页数、字节数、到达序号；剩余页数=总页数，状态=新建。"""
         self.pid = pid
         self.name = name
         self.total_pages = total_pages
@@ -19,6 +20,7 @@ class Task:
         self.result_text = ""
 
     def snapshot(self):
+        """返回任务快照 dict（pid、name、total_pages、remaining、state、size_bytes、error）。"""
         return {
             "pid": self.pid,
             "name": self.name,
@@ -32,6 +34,7 @@ class Task:
 
 class SimScheduler(threading.Thread):
     def __init__(self, kernel):
+        """初始化调度器线程：建立 scheduler 邮箱、三个信号量、就绪队列和启停事件。"""
         super().__init__(name="sim-scheduler", daemon=True)
         self.kernel = kernel
         self.mailbox = kernel.bus.create("scheduler")
@@ -44,6 +47,7 @@ class SimScheduler(threading.Thread):
         self.stop_event = threading.Event()
 
     def _drain_new_tasks(self):
+        """从 scheduler 邮箱取出 NEW_TASK 消息，把对应且就绪的任务加入 ready 队列（去重）。"""
         for msg in self.mailbox.drain():
             if msg.kind != "NEW_TASK":
                 continue
@@ -52,6 +56,7 @@ class SimScheduler(threading.Thread):
                 self.ready.append(task)
 
     def run(self):
+        """调度器主循环：等 task_sem，收新任务；暂停检查；按 (total_pages, arrival_seq) 取最小任务，发 RUN 给处理机并等 done_sem。"""
         while not self.stop_event.is_set():
             self.task_sem.acquire(timeout=0.2)
             self._drain_new_tasks()
@@ -77,6 +82,7 @@ class SimScheduler(threading.Thread):
 
 class SimProcessor(threading.Thread):
     def __init__(self, kernel):
+        """初始化处理机线程：建立 processor 邮箱、信号量与启停事件。"""
         super().__init__(name="sim-processor", daemon=True)
         self.kernel = kernel
         self.mailbox = kernel.bus.create("processor")
@@ -89,16 +95,20 @@ class SimProcessor(threading.Thread):
         self.state = "空闲"
 
     def pause(self):
+        """清 allow_event，暂停当前任务。"""
         self.allow_event.clear()
 
     def resume(self):
+        """置 allow_event，恢复执行。"""
         self.allow_event.set()
 
     def abort_current(self):
+        """置 abort_event 并解除暂停，让当前任务中止。"""
         self.abort_event.set()
         self.allow_event.set()
 
     def run(self):
+        """处理机主循环：等 run_sem，收 RUN 消息，调用 _execute 执行任务，结束后 done_sem.release()。"""
         while not self.stop_event.is_set():
             if not self.run_sem.acquire(timeout=0.2):
                 continue
@@ -114,6 +124,7 @@ class SimProcessor(threading.Thread):
             self.kernel.scheduler.done_sem.release()
 
     def _execute(self, task):
+        """逐页执行任务：暂停检查、demand_page、截取有效字节、追加显示、更剩余页数、延时；最后 finish_task 并释放内存。"""
         self.current_task = task
         self.state = "运行"
         parts = []

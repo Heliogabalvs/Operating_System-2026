@@ -12,6 +12,7 @@ class Frame:
     __slots__ = ("data", "dirty", "index", "last_access", "page_no", "pid")
 
     def __init__(self, index):
+        """创建一个空页框：记录页框号，pid/page_no/data/dirty/last_access 都取初始值。"""
         self.index = index
         self.pid = None
         self.page_no = None
@@ -22,6 +23,7 @@ class Frame:
 
 class MemoryManager:
     def __init__(self, disk, log=None):
+        """初始化内存管理：16 个页框、空闲列表、页表/交换表、交换槽集合与统计计数。"""
         self.disk = disk
         self.log = log or (lambda *a, **k: None)
         self.lock = threading.RLock()
@@ -35,14 +37,17 @@ class MemoryManager:
         self.stats = {"faults": 0, "evictions": 0, "swap_writes": 0, "swap_reads": 0}
 
     def _touch(self, frame):
+        """把访问时钟加 1，并把 frame.last_access 记为当前时钟值（LRU 依据）。"""
         self.clock += 1
         frame.last_access = self.clock
 
     def allocated_frames(self, pid):
+        """返回 pid 当前占用的页框数。"""
         with self.lock:
             return len(self.page_tables.get(pid, {}))
 
     def _evict(self, pid, page_no):
+        """换出 pid 的第 page_no 页：占一个交换槽、把页面数据写到交换区并记录槽号，清空原页框。返回腾出来的页框。"""
         pt = self.page_tables.get(pid, {})
         if page_no not in pt:
             return None
@@ -63,6 +68,7 @@ class MemoryManager:
         return frame
 
     def _choose_frame(self, pid):
+        """为 pid 找一个可用页框：有空闲直接给；否则在自己页中选 last_access 最小者换出；新进程无页可换时，从别的进程超过 1 页的页里回收最久未用的。"""
         if self.free:
             fi = self.free.pop()
             return self.frames[fi]
@@ -117,12 +123,14 @@ class MemoryManager:
             return data
 
     def mark_dirty(self, pid, page_no):
+        """把 pid 的第 page_no 页标记为已修改（换出时据此决定是否写回）。"""
         with self.lock:
             pt = self.page_tables.get(pid, {})
             if page_no in pt:
                 self.frames[pt[page_no]].dirty = True
 
     def release_process(self, pid):
+        """释放进程 pid 的全部页框与交换槽，归还空闲池。"""
         with self.lock:
             pt = self.page_tables.pop(pid, {})
             for fi in pt.values():
@@ -139,6 +147,7 @@ class MemoryManager:
                 self.swap_used.pop(slot, None)
 
     def snapshot(self):
+        """返回内存状态的快照：各页框、每进程占用、空闲数、交换槽、统计。"""
         with self.lock:
             frames = [
                 {"index": f.index, "pid": f.pid, "page_no": f.page_no, "dirty": f.dirty}

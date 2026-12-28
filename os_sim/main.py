@@ -7,6 +7,7 @@ from .kernel import Kernel
 
 
 def main(argv=None):
+    """命令行入口：解析 --delay / --disk / --tui，创建 Kernel，进入 GUI 或 TUI，最后在 finally 里 shutdown。"""
     parser = argparse.ArgumentParser(description="OS simulator")
     parser.add_argument("--delay", type=float, default=C.DEFAULT_DELAY, help="delay per block operation (seconds)")
     parser.add_argument("--disk", default=None, help="simulated disk image path")

@@ -35,14 +35,17 @@ ACTIVE_STATES = ("加载中", "就绪", "调度中", "运行", "暂停")
 
 
 def _char_width(ch):
+    """返回字符 ch 的终端显示宽度：东亚全角/宽字符算 2，其余算 1。"""
     return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
 
 
 def _disp_width(text):
+    """计算字符串 text 的终端显示宽度（逐字符累加）。"""
     return sum(_char_width(ch) for ch in text)
 
 
 def _truncate(text, width):
+    """按显示宽度截断文本，保证不超出 width 列。"""
     out = []
     used = 0
     for ch in text:
@@ -55,20 +58,24 @@ def _truncate(text, width):
 
 
 def _fit(text, width):
+    """按显示宽度截断 text，并用空格补足到 width 列。"""
     text = _truncate(text, width)
     return text + " " * (width - _disp_width(text))
 
 
 def _rjust(text, width):
+    """按显示宽度把 text 右对齐到 width 列。"""
     text = _truncate(text, width)
     return " " * (width - _disp_width(text)) + text
 
 
 def _one_line(text):
+    """把控制字符（ord<32 或 127）替换为空格，得到单行文本。"""
     return "".join(" " if ord(ch) < 32 or ord(ch) == 127 else ch for ch in text)
 
 
 def _sanitize(text):
+    """清理文本：保留换行，制表符变 4 个空格，其他控制字符替换为空格。"""
     out = []
     for ch in text:
         code = ord(ch)
@@ -84,6 +91,7 @@ def _sanitize(text):
 
 
 def _wrap(text, width):
+    """按显示宽度 width 对 text 逐行折行，返回行列表。"""
     lines = []
     for raw in text.split("\n"):
         raw = raw.rstrip("\r")
@@ -105,6 +113,7 @@ def _wrap(text, width):
 
 
 def _tail_wrapped(text, width, count):
+    """把 text 清理后折行，截取最后 count 行（不足则前补空行）。"""
     if count <= 0:
         return []
     if not text:
@@ -114,16 +123,19 @@ def _tail_wrapped(text, width, count):
 
 
 def _fg(text, color=SGR_TEXT, reverse=False):
+    """用 ANSI 前景色包裹 text；reverse 为真时同时反色。"""
     if reverse:
         return SGR_REVERSE + color + text + SGR_NO_REVERSE + SGR_FG_RESET
     return color + text + SGR_FG_RESET
 
 
 def _screen_line(fragment):
+    """把一行内容包上黑底与重置序列，成为一整条输出行。"""
     return SGR_BG + fragment + SGR_RESET
 
 
 def _enable_vt_mode():
+    """在 Windows 控制台上启用 VT 转义（ENABLE_VIRTUAL_TERMINAL_PROCESSING）；非 Windows 直接返回 True。"""
     if os.name != "nt":
         return True
     import ctypes
@@ -141,6 +153,7 @@ def _enable_vt_mode():
 
 class Tui:
     def __init__(self, kernel, delay=0.15):
+        """初始化 TUI 状态：选中/滚动位置、消息队列、确认状态、上一屏缓存等。"""
         self.kernel = kernel
         self.delay = delay
         self.running = True
@@ -155,6 +168,7 @@ class Tui:
 
     # ---------- terminal lifecycle ----------
     def _enter(self):
+        """进入全屏：启用 VT 模式、切到 cbreak、补屏并隐藏光标。"""
         if not _enable_vt_mode():
             raise SystemExit("ANSI VT mode is not available in this console")
         if os.name != "nt":
@@ -167,6 +181,7 @@ class Tui:
         sys.stdout.flush()
 
     def _leave(self):
+        """退出全屏：恢复终端属性、光标准显与普通屏幕缓冲。"""
         if self._old_term is not None:
             import termios
 
@@ -176,6 +191,7 @@ class Tui:
         sys.stdout.flush()
 
     def _term_size(self):
+        """返回终端当前列数与行数；取不到时回落 120 × 30。"""
         try:
             size = os.get_terminal_size()
             return max(1, size.columns), max(1, size.lines)
@@ -183,15 +199,18 @@ class Tui:
             return 120, 30
 
     def _show_cursor(self):
+        """显示终端光标。"""
         sys.stdout.write("\x1b[?25h")
         sys.stdout.flush()
 
     def _hide_cursor(self):
+        """隐藏终端光标（同时复位颜色）。"""
         sys.stdout.write("\x1b[0m\x1b[?25l")
         sys.stdout.flush()
 
     # ---------- input ----------
     def _read_key(self):
+        """非阻塞读一个按键：Windows 用 msvcrt，其他系统用 select；把方向键序列名返回 UP/DOWN 等。"""
         if os.name == "nt":
             import msvcrt
 
@@ -222,6 +241,7 @@ class Tui:
         return ch
 
     def _read_key_blocking(self):
+        """阻塞读一个按键（用于输入行），同样把方向键序列规范为 UP/DOWN 等。"""
         if os.name == "nt":
             import msvcrt
 
@@ -245,6 +265,7 @@ class Tui:
         return ch
 
     def _draw_prompt(self, label, buf):
+        """在终端最后一行画输入提示（label + 已输入的 buf），过长时用 < 截去前部。"""
         cols, rows = self._term_size()
         text = "".join(buf)
         room = max(8, cols - _disp_width(label) - 1)
@@ -257,6 +278,7 @@ class Tui:
         sys.stdout.flush()
 
     def _line_input(self, label, initial=""):
+        """在屏幕底部读一行输入，支持退格、ESC 取消、Enter 确认；返回字符串或 None。"""
         buf = list(initial)
         self._show_cursor()
         self._draw_prompt(label, buf)
@@ -283,9 +305,11 @@ class Tui:
 
     # ---------- helpers ----------
     def _files(self):
+        """返回当前磁盘上的文件目录项列表。"""
         return self.kernel.disk.list_files()
 
     def _current_file(self):
+        """返回当前选中的文件名；没有文件或选中越界时提示 NO FILE SELECTED 并返回 None。"""
         files = self._files()
         if not files or self.selected >= len(files):
             self.message = "NO FILE SELECTED"
@@ -293,6 +317,7 @@ class Tui:
         return files[self.selected]["name"]
 
     def _move_selection(self, delta):
+        """把选中项移动 delta 行，并夹在文件表范围内。"""
         files = self._files()
         if not files:
             self.selected = 0
@@ -302,7 +327,9 @@ class Tui:
         self.selected = max(0, min(len(files) - 1, self.selected + delta))
 
     def _run_bg(self, label, fn, *args):
+        """启动 daemon 线程执行 fn(*args)，把 (label, result/异常) 放进消息队列。"""
         def worker():
+            """后台工作线程：执行 fn(*args)，把结果或异常以 (label, result) 放进 _messages 队列。"""
             try:
                 result = fn(*args)
             except Exception as exc:  # noqa: BLE001
@@ -312,6 +339,7 @@ class Tui:
         threading.Thread(target=worker, daemon=True).start()
 
     def _drain_messages(self):
+        """取完后台线程的消息，根据结果更新底部状态 message（OK / ERROR）。"""
         while True:
             try:
                 label, result = self._messages.get_nowait()
@@ -326,6 +354,7 @@ class Tui:
 
     # ---------- commands ----------
     def _do_new(self):
+        """TUI 新建流程：读文件名与内容（空内容默认 Hello OS，字面量换行转义替换成真换行），后台线程调 kernel.create_file。"""
         name = self._line_input("NEW FILE NAME: ")
         if name is None or not name.strip():
             self.message = "CANCELLED"
@@ -342,6 +371,7 @@ class Tui:
         self._run_bg(f"CREATE {name}", self.kernel.create_file, name, content)
 
     def _do_delete_prompt(self):
+        """TUI 删除第 1 步：取当前文件名，挂起等待 y/N 确认。"""
         name = self._current_file()
         if name is None:
             return
@@ -349,6 +379,7 @@ class Tui:
         self.message = f"DELETE FILE {_one_line(name)} AND FREE ITS BLOCKS? [y/N]"
 
     def _handle_confirm(self, key):
+        """处理 y/N 确认：按 y 就在后台线程调用 kernel.delete_file，否则取消。"""
         name = self._pending_confirm
         self._pending_confirm = None
         if key in ("y", "Y"):
@@ -358,6 +389,7 @@ class Tui:
             self.message = "CANCELLED"
 
     def _do_read(self):
+        """TUI 读取流程：后台线程调 kernel.read_file 跑当前选中的文件。"""
         name = self._current_file()
         if name is None:
             return
@@ -365,6 +397,7 @@ class Tui:
         self._run_bg(f"READ {name}", self.kernel.read_file, name)
 
     def _do_write(self):
+        """TUI 写入流程：读出原内容转义成单行，读新内容后后台线程调 kernel.write_file。"""
         name = self._current_file()
         if name is None:
             return
@@ -384,6 +417,7 @@ class Tui:
         self._run_bg(f"WRITE {name}", self.kernel.write_file, name, content)
 
     def _handle_key(self):
+        """处理一个按键：q 退出，上下选文件，r 读，n 新建，d 删，w 写，p/c 切调度/处理机，a 中止。"""
         key = self._read_key()
         if key is None:
             return
@@ -427,6 +461,7 @@ class Tui:
 
     # ---------- screen ----------
     def _disk_row(self, owner, palette, swap_used, row):
+        """生成 1024 块磁盘中第 row 行（64 块）的 ANSI 文本：M 元数据、# 文件块、S 交换已用、. 空闲。"""
         parts = []
         chars = []
         prev_code = None
@@ -456,6 +491,7 @@ class Tui:
         return "".join(parts) + SGR_FG_RESET
 
     def compose_screen(self, snap, cols, rows):
+        """把内核快照 compose 成屏幕行列表：要求至少 120×30，含文件/任务、磁盘、内存、输出、日志与按键提示。"""
         if cols < 120 or rows < 30:
             msg = f"TERMINAL TOO SMALL // NEED 120x30, GOT {cols}x{rows}"
             lines = [
@@ -595,6 +631,7 @@ class Tui:
         return lines[:rows]
 
     def _render(self, snap):
+        """渲染一屏：终端尺寸变化时清屏，屏幕内容与上次相同就不重绘，否则用 ANSI 定位刷新。"""
         cols, rows = self._term_size()
         if (cols, rows) != self._size:
             self._size = (cols, rows)
@@ -608,6 +645,7 @@ class Tui:
         sys.stdout.flush()
 
     def run(self):
+        """TUI 主循环：每轮清消息、取快照、渲染、读键，直到 running 为 False；退出时恢复终端。"""
         if not sys.stdout.isatty() or not sys.stdin.isatty():
             raise SystemExit("TUI requires an interactive terminal; run it from cmd or Windows Terminal")
         self._enter()
@@ -625,4 +663,5 @@ class Tui:
 
 
 def run_tui(kernel):
+    """创建 Tui 实例并进入其主循环。"""
     Tui(kernel).run()

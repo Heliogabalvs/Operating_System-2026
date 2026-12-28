@@ -49,6 +49,7 @@ _DPI_READY = False
 
 
 def _enable_dpi_awareness():
+    """启用进程 DPI 感知（Windows 上用 shcore，失败退到 user32），只执行一次，避免字体被系统拉伸。"""
     global _DPI_READY
     if _DPI_READY or os.name != "nt":
         return
@@ -67,6 +68,7 @@ def _enable_dpi_awareness():
 
 
 def _detect_font():
+    """在候选点阵字体（Terminal、Fixedsys、OCR A Extended、Courier）中找本机存在的，设置 FONT_FAMILY。"""
     global FONT_FAMILY
     try:
         families = tkfont.families()
@@ -79,6 +81,7 @@ def _detect_font():
 
 
 def _init_scale(root):
+    """按屏幕 DPI 算出缩放比例 SCALE，并在 8–30 号中挑最接近目标像素宽的点阵字号 FONT_POINTS。"""
     global SCALE, FONT_POINTS
     SCALE = max(1.0, root.winfo_fpixels("1i") / 96.0)
     target_width = 72.0 * SCALE
@@ -96,10 +99,12 @@ def _init_scale(root):
 
 
 def _px(value):
+    """把逻辑像素按 SCALE 换算成实际像素（至少 1）。"""
     return max(1, round(value * SCALE))
 
 
 def _font(size=10, weight="normal"):
+    """返回当前字体族与字号组成的字体元组，weight 指定粗细。"""
     return (FONT_FAMILY, FONT_POINTS, weight)
 
 
@@ -109,6 +114,7 @@ def _cursor_width():
 
 
 def _button(parent, text, command, width=9):
+    """创建一个与终端风格一致的 tk.Button。"""
     return tk.Button(
         parent, text=text, command=command, width=width,
         bg=BG, fg=TEXT, activebackground=DIM, activeforeground=BRIGHT,
@@ -119,6 +125,7 @@ def _button(parent, text, command, width=9):
 
 
 def _text(parent, **kwargs):
+    """创建一个统一样式（黑绿配色、块状光标、250 ms 闪烁）的 tk.Text，kwargs 可覆盖默认选项。"""
     opts = {
         "relief": "flat",
         "bd": 0,
@@ -145,6 +152,7 @@ def _text(parent, **kwargs):
 
 class TerminalDialog(tk.Toplevel):
     def __init__(self, parent, title):
+        """初始化对话框：标题、黑绿配色、不可缩放，result 先置 None，并设为父窗口的 transient。"""
         super().__init__(parent)
         self.title(title)
         self.configure(bg=BG)
@@ -155,6 +163,7 @@ class TerminalDialog(tk.Toplevel):
 
 class AlertDialog(TerminalDialog):
     def __init__(self, parent, title, message):
+        """弹出一条提示（message）加 OK 按钮，grab_set 后 wait_window 阻塞直到用户关闭。"""
         super().__init__(parent, title)
         tk.Label(
             self, text=message, bg=BG, fg=TEXT, font=_font(10),
@@ -167,6 +176,7 @@ class AlertDialog(TerminalDialog):
 
 class ConfirmDialog(TerminalDialog):
     def __init__(self, parent, title, message):
+        """弹出 YES / NO 确认框，grab_set 后 wait_window 等待用户选择。"""
         super().__init__(parent, title)
         tk.Label(
             self, text=message, bg=BG, fg=TEXT, font=_font(10),
@@ -180,12 +190,14 @@ class ConfirmDialog(TerminalDialog):
         self.wait_window()
 
     def _yes(self):
+        """确认框点 YES：把 result 置 True 并关闭窗口。"""
         self.result = True
         self.destroy()
 
 
 class NewFileDialog(TerminalDialog):
     def __init__(self, parent):
+        """新建文件对话框：FILE NAME 输入框、CONTENT 文本框（预填 Hello OS）、OK / CANCEL 按钮。"""
         super().__init__(parent, "NEW FILE")
         tk.Label(self, text="FILE NAME", bg=BG, fg=TEXT, font=_font(10)).grid(
             row=0, column=0, sticky="w", padx=_px(10), pady=(_px(10), _px(2))
@@ -215,6 +227,7 @@ class NewFileDialog(TerminalDialog):
         self.wait_window()
 
     def _ok(self):
+        """OK：取文件名与内容；文件名为空时弹提示，否则写入 result=(name, content) 并关闭。"""
         name = self.name_var.get().strip()
         if not name:
             AlertDialog(self, "NOTICE", "FILE NAME CANNOT BE EMPTY")
@@ -225,6 +238,7 @@ class NewFileDialog(TerminalDialog):
 
 class ContentDialog(TerminalDialog):
     def __init__(self, parent, title, initial=""):
+        """修改内容对话框：文本框预填 initial，带 OK / CANCEL 按钮。"""
         super().__init__(parent, title)
         tk.Label(self, text="NEW CONTENT", bg=BG, fg=TEXT, font=_font(10)).grid(
             row=0, column=0, sticky="w", padx=_px(10), pady=(_px(10), _px(2))
@@ -240,12 +254,14 @@ class ContentDialog(TerminalDialog):
         self.wait_window()
 
     def _ok(self):
+        """OK：把文本框内容写入 result 并关闭窗口。"""
         self.result = self.text.get("1.0", "end-1c")
         self.destroy()
 
 
 class App(tk.Tk):
     def __init__(self, kernel):
+        """初始化主窗口：启用 DPI 与字体缩放，设置标题和尺寸，绑定关闭事件，启动每 200 ms 的刷新。"""
         _enable_dpi_awareness()
         super().__init__()
         _detect_font()
@@ -277,6 +293,7 @@ class App(tk.Tk):
         self.after(200, self._refresh)
 
     def _style(self):
+        """配置 ttk 样式：Treeview 与表头的黑绿配色、选中行白底、悬停表头等。"""
         style = ttk.Style(self)
         try:
             style.theme_use("clam")
@@ -311,6 +328,7 @@ class App(tk.Tk):
         )
 
     def _panel(self, parent, title):
+        """创建一个带标题的 LabelFrame 面板（黑底绿字、细边框）。"""
         return tk.LabelFrame(
             parent, text=title, bg=BG, fg=BRIGHT, font=_font(10),
             bd=0, highlightthickness=_px(1), highlightbackground=GRID,
@@ -318,6 +336,7 @@ class App(tk.Tk):
         )
 
     def _build(self):
+        """构建整个主界面：FILES、SIMULATED DISK、CPU / TASK QUEUE、SIMULATED MEMORY、CPU OUTPUT、SYSTEM LOG 与各按钮。"""
         self.status_var = tk.StringVar(value="> READY // WAITING FOR COMMAND")
         top = tk.Frame(self, bg=BG)
         top.pack(fill="x", padx=_px(10), pady=(_px(8), _px(2)))
@@ -472,6 +491,7 @@ class App(tk.Tk):
 
     # ---------- events ----------
     def _selected_file(self):
+        """取 FILES 中选中的文件名；没选中时弹 NOTICE 对话框并返回 None。"""
         sel = self.file_tree.selection()
         if not sel:
             AlertDialog(self, "NOTICE", "SELECT A FILE FIRST")
@@ -479,16 +499,19 @@ class App(tk.Tk):
         return sel[0]
 
     def _run_bg(self, fn, *args):
+        """在 daemon 线程中执行 fn(*args)，避免文件操作阻塞界面。"""
         t = threading.Thread(target=fn, args=args, daemon=True)
         t.start()
 
     def _on_new(self):
+        """NEW 按钮：打开 NewFileDialog，得到 (name, content) 后在线程里调 kernel.create_file。"""
         dlg = NewFileDialog(self)
         if dlg.result is not None:
             name, content = dlg.result
             self._run_bg(self.kernel.create_file, name, content)
 
     def _on_delete(self):
+        """DELETE 按钮：对选中文件弹确认框，确认后在线程里调 kernel.delete_file。"""
         name = self._selected_file()
         if not name:
             return
@@ -497,12 +520,14 @@ class App(tk.Tk):
             self._run_bg(self.kernel.delete_file, name)
 
     def _on_read(self):
+        """READ/RUN 按钮：在线程里对选中文件调用 kernel.read_file。"""
         name = self._selected_file()
         if not name:
             return
         self._run_bg(self.kernel.read_file, name)
 
     def _on_write(self):
+        """WRITE 按钮：读出当前内容，弹 ContentDialog，确认后在线程里调 kernel.write_file。"""
         name = self._selected_file()
         if not name:
             return
@@ -516,22 +541,28 @@ class App(tk.Tk):
             self._run_bg(self.kernel.write_file, name, dlg.result)
 
     def _pause_sched(self):
+        """PAUSE SCHED 按钮：调用 kernel.pause_scheduler() 暂停调度器。"""
         self.kernel.pause_scheduler()
 
     def _resume_sched(self):
+        """RESUME SCHED 按钮：调用 kernel.resume_scheduler() 恢复调度器。"""
         self.kernel.resume_scheduler()
 
     def _pause_proc(self):
+        """PAUSE CPU 按钮：调用 kernel.pause_processor() 暂停处理机。"""
         self.kernel.pause_processor()
 
     def _resume_proc(self):
+        """RESUME 按钮：调用 kernel.resume_processor() 恢复处理机。"""
         self.kernel.resume_processor()
 
     def _abort_task(self):
+        """ABORT TASK 按钮：调用 kernel.abort_current_task() 中止当前任务。"""
         self.kernel.abort_current_task()
 
     # ---------- refresh ----------
     def _refresh(self):
+        """每 200 ms 的刷新回调：取一次快照并调 _apply；异常写入状态行，然后重新安排下一次刷新。"""
         try:
             self._apply(self.kernel.get_snapshot())
         # 定时刷新不能因一次异常中断，否则界面会停止更新。
@@ -540,6 +571,7 @@ class App(tk.Tk):
         self.after(200, self._refresh)
 
     def _apply(self, snap):
+        """用快照刷新全部界面：文件表、磁盘画布、任务表、内存画布、CPU OUTPUT、SYSTEM LOG 与状态行。"""
         busy = {t["name"] for t in snap["tasks"] if t["state"] in ACTIVE_STATES}
         sel = self.file_tree.selection()
         self.file_tree.delete(*self.file_tree.get_children())
@@ -628,6 +660,7 @@ class App(tk.Tk):
             self.log_text.see("end")
 
     def _on_close(self):
+        """关闭窗口：先 kernel.shutdown() 停线程关文件，再 destroy() 窗口。"""
         try:
             self.kernel.shutdown()
         finally:
@@ -635,5 +668,6 @@ class App(tk.Tk):
 
 
 def run_gui(kernel):
+    """创建 App 窗口并进入 tkinter 的 mainloop 事件循环。"""
     app = App(kernel)
     app.mainloop()
